@@ -1,0 +1,31 @@
+version = 1
+default_layout = 'logs'
+
+[layouts.logs]
+description = 'Tail syslog, filter errors, and keep a shell pane.'
+name1 = 'tail'
+cmd1 = 'tail -F /var/log/syslog'
+name2 = 'errors'
+cmd2 = 'grep --line-buffered -i error /var/log/syslog'
+name3 = 'shell'
+cmd3 = '$SHELL'
+
+[layouts.archive]
+description = 'Browse compressed logs and verify checksums.'
+name1 = 'list'
+cmd1 = 'find /var/log/archive -type f -name *.gz'
+name2 = 'checksum'
+cmd2 = 'sha256sum /var/log/archive/*.gz'
+name3 = 'shell'
+cmd3 = '$SHELL'
+
+[layouts.incident]
+description = 'Narrow an incident window across app and proxy logs.'
+name1 = 'app'
+cmd1 = 'tail -F /var/log/app/current.log'
+name2 = 'proxy'
+cmd2 = 'tail -F /var/log/nginx/access.log'
+name3 = 'lookup'
+cmd3 = 'grep -R -i incident /var/log/app /var/log/nginx'
+name4 = 'shell'
+cmd4 = '$SHELL'
