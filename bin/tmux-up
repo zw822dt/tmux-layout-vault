@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=../lib/layouts.sh
+source "$ROOT_DIR/lib/layouts.sh"
+
+LAYOUTS_FILE="${TMUX_UP_CONFIG:-$ROOT_DIR/config/layouts.toml}"
+export LAYOUTS_FILE
+
+usage() {
+  cat <<'USAGE'
+Usage: tmux-up [options] [layout]
+
+Options:
+  -l, --list       list layouts
+  -n, --dry-run    print tmux commands
+  -a, --attach     attach after creating the session
+  -c, --config F   alternate TOML catalog
+  -h, --help       show this help
+USAGE
+}
+
+dry_run=0
+attach=0
+layout=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -l|--list)
+      list_layouts "$LAYOUTS_FILE"
+      exit 0
+      ;;
+    -n|--dry-run)
+      dry_run=1
+      shift
+      ;;
+    -a|--attach)
+      attach=1
+      shift
+      ;;
+    -c|--config)
+      if [[ $# -lt 2 ]]; then
+        printf 'tmux-up: -c needs a path\n' >&2
+        exit 2
+      fi
+      LAYOUTS_FILE="$2"
+      export LAYOUTS_FILE
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      printf 'tmux-up: unknown option: %s\n' "$1" >&2
+      exit 2
+      ;;
+    *)
+      layout="$1"
+      shift
+      ;;
+  esac
+done
+
+if [[ -z "$layout" ]]; then
+  layout="$(layout_default "$LAYOUTS_FILE")"
+fi
+if ! validate_layout "$layout" "$LAYOUTS_FILE"; then
+  exit 1
+fi
+session="${TMUX_UP_SESSION:-$layout}"
+start_dir="${TMUX_UP_START_DIR:-$PWD}"
+count="$(layout_pane_count "$layout" "$LAYOUTS_FILE")"
+
+if [[ "$dry_run" -eq 1 ]]; then
+  printf 'tmux new-session -d -s %q -c %q %q\n' "$session" "$start_dir" "$(layout_pane_cmd "$layout" 1 "$LAYOUTS_FILE")"
+  index=2
+  while [[ "$index" -le "$count" ]]; do
+    printf 'tmux split-window -t %q -c %q %q\n' "$session" "$start_dir" "$(layout_pane_cmd "$layout" "$index" "$LAYOUTS_FILE")"
+    index=$((index + 1))
+  done
+  printf 'tmux select-layout -t %q tiled\n' "$session"
+  exit 0
+fi
+
+if ! command -v tmux >/dev/null 2>&1; then
+  printf 'tmux-up: tmux is not installed\n' >&2
+  exit 1
+fi
+if tmux has-session -t "$session" 2>/dev/null; then
+  printf 'session %s already exists\n' "$session"
+  if [[ "$attach" -eq 1 ]]; then
+    tmux attach-session -t "$session"
+  fi
+  exit 0
+fi
+
+tmux new-session -d -s "$session" -c "$start_dir" "$(layout_pane_cmd "$layout" 1 "$LAYOUTS_FILE")"
+index=2
+while [[ "$index" -le "$count" ]]; do
+  tmux split-window -t "$session" -c "$start_dir" "$(layout_pane_cmd "$layout" "$index" "$LAYOUTS_FILE")"
+  index=$((index + 1))
+done
+tmux select-layout -t "$session" tiled >/dev/null
+printf 'created session %s from layout %s\n' "$session" "$layout"
+if [[ "$attach" -eq 1 ]]; then
+  tmux attach-session -t "$session"
+fi
